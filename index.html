@@ -163,7 +163,7 @@ dialog label{display:block;font-size:15px;color:var(--soft);margin-bottom:8px}
 .toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(132px + env(safe-area-inset-bottom));z-index:40;background:var(--ink);color:var(--paper);padding:8px 16px;border-radius:12px;max-width:90vw;text-align:center}
 #cardDlg{width:min(94vw,420px)}
 #cardDlg .chips{margin:8px 0}
-#cardDlg img{display:block;width:100%;min-height:260px;border-radius:12px;border:2px solid var(--rule);background:var(--card)}
+#cardDlg img{display:block;width:100%;height:auto;aspect-ratio:5/3;border-radius:12px;border:2px solid var(--rule);background:var(--card)}
 #cardDlg .save{position:sticky;bottom:-18px;background:var(--paper);padding:10px 0 4px;margin-bottom:-12px}
 .wedge{fill:color-mix(in srgb,var(--purple) 38%,var(--card))}
 .wedge.brk{fill:color-mix(in srgb,var(--green) 40%,var(--card))}
@@ -476,6 +476,7 @@ input[type=color]{width:100%;height:44px;padding:4px;cursor:pointer}
 <dialog id="cardDlg" aria-label="Download my study progress">
   <div class="row"><h2 class="grow" style="margin:0;font-size:27px">Download my day</h2><button class="icon" data-act="card-close" aria-label="Close">✕</button></div>
   <label>Name on the card<input id="pcName" maxlength="30" placeholder="your name"></label>
+  <div class="chips"><button class="chip" data-act="pc-shape" data-v="wide">5:3 wide</button><button class="chip" data-act="pc-shape" data-v="tall">3:5 tall</button></div>
   <div class="chips"><button class="chip" data-act="pc-bg" data-v="book">notebook</button><button class="chip" data-act="pc-bg" data-v="photo">my photo</button><button class="quiet" id="pcPick" data-act="pc-photo" hidden>change photo</button></div>
   <div class="chips"><button class="chip" data-act="pc-look" data-v="light">light</button><button class="chip" data-act="pc-look" data-v="dark">dark</button><button class="chip" data-act="pc-note">+ my note</button></div>
   <input type="file" id="pcFile" accept="image/*" hidden>
@@ -1346,6 +1347,7 @@ const A = {
   'card-close':() => $('#cardDlg').close(),
   'pc-bg':v => { if (v === 'photo' && !card.photo) return $('#pcFile').click(); card.bg = v; drawCard(); },
   'pc-photo':() => $('#pcFile').click(),
+  'pc-shape':v => { card.shape = v; drawCard(); },
   'pc-look':v => { card.dark = v === 'dark'; drawCard(); },
   'pc-note':() => { card.note = !card.note; drawCard(); if (card.note && !noteText(card.date).trim()) cardMsg('There is no note for this day yet.'); else cardMsg(''); },
   'pc-download':() => downloadCard(),
@@ -1488,7 +1490,7 @@ $('#photoInput').addEventListener('change', async e => {
 
 /* ---------- downloadable daily progress card ---------- */
 const PC = 'utbk-card';
-const card = {date:'', bg:'book', dark:false, note:false, photo:null, blob:null, job:0};
+const card = {date:'', shape:'wide', bg:'book', dark:false, note:false, photo:null, blob:null, job:0};
 let downloads = null;
 if (window.claude && window.claude.use) window.claude.use('downloads').then(d => downloads = d).catch(() => {});
 
@@ -1523,13 +1525,17 @@ function cardColors(){
 function paintCard(cv, d, name){
   const s = settings(), p = profile(), data = dayData(d), C = cardColors(), photo = card.bg === 'photo' && card.photo;
   const font = FONTS[s.font] || FONTS.brush, note = card.note ? noteText(d).trim() : '';
-  const W = 1080, X = 80, IW = W - X*2, GAP = 30;
+  /* wide is 5:3 in two columns, tall is 3:5 in one */
+  const wide = card.shape !== 'tall', W = wide ? 1800 : 1080, H = wide ? 1080 : 1800, GAP = 30;
+  let X = 0, IW = 900;
+  cv.width = W; cv.height = H;
   const g = cv.getContext('2d');
   const F = (size, kind) => g.font = kind === 'title' ? `${font[2]} ${size}px ${font[1]}, 'Patrick Hand', cursive` : kind === 'num' ? `700 ${size}px 'Kalam', 'Patrick Hand', cursive` : `400 ${size}px 'Patrick Hand', cursive`;
   const fit = (text, max) => { if (g.measureText(text).width <= max) return text; let a = [...text]; while (a.length && g.measureText(a.join('') + '…').width > max) a.pop(); return a.join('') + '…'; };
   const T = (text, x, y, size, color, o = {}) => { F(size, o.kind); g.fillStyle = color; g.textAlign = o.align || 'left'; g.fillText(o.max ? fit(text, o.max) : text, x, y); return g.measureText(text).width; };
   const rr = (x, y, w, h, r) => { g.beginPath(); g.moveTo(x+r,y); g.arcTo(x+w,y,x+w,y+h,r); g.arcTo(x+w,y+h,x,y+h,r); g.arcTo(x,y+h,x,y,r); g.arcTo(x,y,x+w,y,r); g.closePath(); };
   const panel = (y, h, fill, stroke) => { g.save(); if (photo) g.globalAlpha = .9; rr(X, y, IW, h, 34); g.fillStyle = fill; g.fill(); g.restore(); if (stroke) { rr(X, y, IW, h, 34); g.lineWidth = 3; g.strokeStyle = stroke; g.stroke(); } };
+  const veil = (y, h) => { if (!photo) return; g.save(); g.globalAlpha = .9; rr(X, y, IW, h, 34); g.fillStyle = C.paper; g.fill(); g.restore(); };
   const clover = (cx, cy, size, on, color) => {
     g.save(); g.translate(cx, cy); if (on) g.rotate(Math.PI/4); g.scale(size/48, size/48); g.translate(-24, -23);
     g.lineJoin = g.lineCap = 'round'; g.strokeStyle = color; g.lineWidth = 3; g.stroke(new Path2D('M25 26c1 8 4 13 10 17'));
@@ -1551,16 +1557,116 @@ function paintCard(cv, d, name){
     return out;
   };
 
-  const shown = data.list.slice(0, 6), more = data.list.length - shown.length;
-  const noteLines = note ? lines(note, IW - 90, 7) : [];
-  const words = p.words ? (F(46,'num'), fit('“' + p.words + '”', IW)) : '';
-  const H1 = 210, H2 = 300, H3 = data.total ? Math.max(380, 100 + data.parts.length*66) : 220;
-  const H4 = 160 + (shown.length ? shown.length*68 + (more ? 50 : 0) : 60);
-  const H5 = data.clovers.length ? 190 : 0, H6 = noteLines.length ? 110 + noteLines.length*52 : 0, H7 = words ? 120 : 60;
-  const blocks = [H1,H2,H3,H4,H5,H6,H7].filter(Boolean);
-  const need = blocks.reduce((a,b) => a+b, 0) + GAP*(blocks.length-1);
-  const H = Math.max(1920, need + 160);
-  cv.width = W; cv.height = H;
+  /* each block is {h, draw(y, h)}; a "grow" block takes up whatever height is left over */
+  const header = () => ({h:210, draw:y => {
+    veil(y-8, 226);
+    const x = X + (photo ? 30 : 4), right = X + IW - (photo ? 30 : 4);
+    T(d === key() ? 'TODAY’S STUDY PROGRESS' : 'STUDY PROGRESS', x, y+44, 36, C.a);
+    T(fmt(d,{weekday:'short',day:'numeric',month:'short',year:'numeric'}), right, y+44, 36, C.soft, {align:'right'});
+    const n = streak(d);
+    let sw = 0;
+    if (n) { F(48); const label = `${n}-day streak`; sw = g.measureText(label).width + 90; T(label, right, y+160, 48, C.ink, {align:'right'}); clover(right - sw + 46, y+142, 70, true, C.b); }
+    T(name || 'My study day', x, y+170, 104, C.ink, {kind:'title', max:right - x - sw - 30});
+  }});
+  const totalBlock = () => ({h:290, draw:y => {
+    panel(y, 290, C.fills[0]);
+    T('Total study time', X+44, y+68, 42, C.soft);
+    const goal = s.goalMin*60, badge = data.total >= goal ? `${hm(goal)} goal reached ✓` : d === key() ? `${hm(goal - data.total)} to my goal` : `goal ${hm(goal)}`;
+    F(34); const bw = g.measureText(badge).width + 48;
+    rr(X+IW-36-bw, y+28, bw, 56, 28); g.fillStyle = C.fills[1]; g.fill(); g.lineWidth = 2; g.strokeStyle = C.b; g.stroke();
+    T(badge, X+IW-36-bw/2, y+68, 34, C.ink, {align:'center'});
+    const mm = Math.floor(data.total/60);
+    let x = X+44;
+    [[String(Math.floor(mm/60)),'h'],[pad(mm%60),'m']].forEach(([num,unit]) => { x += T(num, x, y+248, 190, C.a, {kind:'num'}) + 14; x += T(unit, x, y+248, 64, C.soft) + 40; });
+  }});
+  const donutBlock = () => {
+    const h = data.total ? Math.max(360, 80 + data.parts.length*66) : 220;
+    return {h, draw:y => {
+      panel(y, h, C.box, C.rule);
+      if (!data.total) {
+        T('No study time on this day yet.', X+IW/2, y+100, 46, C.ink, {align:'center'});
+        T('Even five minutes counts.', X+IW/2, y+160, 38, C.soft, {align:'center'});
+        return;
+      }
+      const cx = X+188, cy = y + h/2, tone = c => card.dark ? blend(c,'#ffffff',.8) : c;
+      let a = -Math.PI/2;
+      data.parts.forEach(part => {
+        const span = part.sec/data.total*Math.PI*2, gap = data.parts.length > 1 ? Math.min(.025, span/3) : 0;
+        g.beginPath(); g.arc(cx, cy, 124, a + gap/2, a + span - gap/2); g.lineWidth = 60; g.strokeStyle = tone(part.color); g.stroke(); a += span;
+      });
+      T(String(data.count), cx, cy+8, 84, C.ink, {kind:'num', align:'center'});
+      T(data.count === 1 ? 'subject' : 'subjects', cx, cy+50, 34, C.soft, {align:'center'});
+      let ly = cy - data.parts.length*33 + 46;
+      data.parts.forEach(part => {
+        const m = Math.floor(part.sec/60);
+        rr(X+358, ly-30, 34, 34, 8); g.fillStyle = tone(part.color); g.fill();
+        T(part.label, X+408, ly, 44, C.ink, {max:IW - 408 - 250});
+        T(`${Math.floor(m/60)}:${pad(m%60)}`, X+IW-148, ly, 40, C.soft, {align:'right'});
+        T(`${part.pct}%`, X+IW-36, ly, 40, C.soft, {align:'right'});
+        ly += 66;
+      });
+    }};
+  };
+  const tasksBlock = () => {
+    const shown = data.list.slice(0, note ? 4 : wide ? 7 : 5), more = data.list.length - shown.length;
+    return {grow:true, h:160 + (shown.length ? shown.length*68 + (more ? 50 : 0) : 60), draw:(y, h) => {
+      panel(y, h, C.box, C.rule);
+      T(d === key() ? 'Today’s targets' : 'Tasks finished', X+44, y+76, 50, C.ink);
+      if (data.list.length) T(`${data.done} of ${data.list.length} done`, X+IW-44, y+76, 38, C.soft, {align:'right'});
+      rr(X+44, y+102, IW-88, 20, 10); g.fillStyle = C.rule; g.fill();
+      if (data.done) { rr(X+44, y+102, Math.max(20, (IW-88)*data.done/data.list.length), 20, 10); g.fillStyle = C.a; g.fill(); }
+      let ty = y + 182;
+      if (!shown.length) T('No tasks listed for this day.', X+44, ty, 38, C.soft);
+      shown.forEach(task => {
+        g.beginPath(); g.arc(X+66, ty-14, 21, 0, 7); g.lineWidth = 4; g.strokeStyle = C.a; g.stroke();
+        if (task.done) { g.fillStyle = C.a; g.fill(); g.beginPath(); g.moveTo(X+56, ty-14); g.lineTo(X+63, ty-7); g.lineTo(X+77, ty-22); g.strokeStyle = C.on; g.lineWidth = 5; g.stroke(); }
+        const label = sname(task.subj); F(32); const tw = g.measureText(label).width + 36;
+        rr(X+IW-44-tw, ty-40, tw, 50, 25); g.fillStyle = blend(info(task.subj).color, C.box, .24); g.fill();
+        T(label, X+IW-44-tw/2, ty-5, 32, C.ink, {align:'center'});
+        T(task.text, X+108, ty, 42, C.ink, {max:IW - 108 - tw - 70});
+        ty += 68;
+      });
+      if (more > 0) T(`+ ${more} more`, X+108, ty, 36, C.soft);
+    }};
+  };
+  const cloverBlock = () => data.clovers.length && {h:190, draw:y => {
+    panel(y, 190, C.fills[1]);
+    const step = IW / data.clovers.length;
+    data.clovers.forEach((c,i) => { const cx = X + step*(i+.5); clover(cx, y+78, 92, c.on, C.b); T(c.label, cx, y+164, 30, C.ink, {align:'center', max:step-10}); });
+  }};
+  const noteBlock = () => {
+    const rows = note ? lines(note, IW - 90, wide ? 5 : 6) : [], h = 110 + rows.length*52;
+    return rows.length && {h, draw:y => {
+      panel(y, h, C.box, C.rule);
+      T('What I did', X+44, y+68, 46, C.ink);
+      rows.forEach((l,i) => { const ly = y + 126 + i*52; g.beginPath(); g.moveTo(X+44, ly+12); g.lineTo(X+IW-44, ly+12); g.lineWidth = 2; g.strokeStyle = C.rule; g.stroke(); T(l, X+44, ly, 40, C.ink); });
+    }};
+  };
+  const footer = () => {
+    const h = p.words ? 116 : 56;
+    return {h, draw:y => {
+      veil(y, h);
+      if (p.words) T('“' + p.words + '”', X+IW/2, y+54, 46, C.ink, {kind:'num', align:'center', max:IW-60});
+      const left = Math.round((parse(s.dday) - parse(d))/864e5);
+      T((left > 0 ? `${left} days to UTBK` : left === 0 ? 'UTBK day' : 'UTBK') + ' · my study notebook', X+IW/2, y+h-14, 34, C.soft, {align:'center'});
+    }};
+  };
+
+  /* shrink a column until it fits, staying as wide as its slot */
+  const column = (makers, left, top, width, height) => {
+    let k = 1, blocks, need;
+    for (let pass = 0; pass < 6; pass++) {
+      IW = width / k; blocks = makers.map(make => make()).filter(Boolean);
+      need = blocks.reduce((a,b) => a + b.h, 0) + GAP*(blocks.length-1);
+      if (need*k <= height + 1) break;
+      k = height / need;
+    }
+    const spare = Math.max(0, height/k - need), grows = blocks.some(b => b.grow);
+    g.save(); g.translate(left, top + (grows ? 0 : spare*k/2)); g.scale(k, k);
+    let y = 0;
+    blocks.forEach(b => { const h = b.h + (b.grow ? spare : 0); b.draw(y, h); y += h + GAP; });
+    g.restore();
+  };
 
   if (photo) {
     const k = Math.max(W/photo.width, H/photo.height), w = photo.width*k, h = photo.height*k;
@@ -1570,93 +1676,12 @@ function paintCard(cv, d, name){
     g.fillStyle = C.desk; g.fillRect(0, 0, W, H);
     g.fillStyle = `rgba(255,255,255,${C.dot})`;
     for (let y = 18; y < H; y += 46) for (let x = 18; x < W; x += 46) { g.beginPath(); g.arc(x, y, 4, 0, 7); g.fill(); }
-    rr(34, 34, W-68, H-68, 56); g.fillStyle = C.paper; g.fill(); g.lineWidth = 10; g.strokeStyle = C.frame; g.stroke();
+    rr(28, 28, W-56, H-56, 52); g.fillStyle = C.paper; g.fill(); g.lineWidth = 10; g.strokeStyle = C.frame; g.stroke();
   }
-
-  let y = Math.round((H - need)/2);
-  const next = h => { y += h + GAP; };
-
-  if (photo) { g.save(); g.globalAlpha = .9; rr(X-26, y-20, IW+52, H1+20, 34); g.fillStyle = C.paper; g.fill(); g.restore(); }
-  T(d === key() ? 'TODAY’S STUDY PROGRESS' : 'STUDY PROGRESS', X, y+44, 36, C.a);
-  T(fmt(d,{weekday:'short',day:'numeric',month:'short',year:'numeric'}), X+IW, y+44, 36, C.soft, {align:'right'});
-  const n = streak(d);
-  let sw = 0;
-  if (n) { F(48); const label = `${n}-day streak`; sw = g.measureText(label).width + 90; T(label, X+IW, y+160, 48, C.ink, {align:'right'}); clover(X+IW - sw + 46, y+142, 70, true, C.b); }
-  T(name || 'My study day', X, y+170, 104, C.ink, {kind:'title', max:IW - sw - 30});
-  next(H1);
-
-  panel(y, H2, C.fills[0]);
-  T('Total study time', X+44, y+70, 42, C.soft);
-  const goal = s.goalMin*60, badge = data.total >= goal ? `${hm(goal)} goal reached ✓` : d === key() ? `${hm(goal - data.total)} to my goal` : `goal ${hm(goal)}`;
-  F(34); const bw = g.measureText(badge).width + 48;
-  rr(X+IW-40-bw, y+32, bw, 56, 28); g.fillStyle = C.fills[1]; g.fill(); g.lineWidth = 2; g.strokeStyle = C.b; g.stroke();
-  T(badge, X+IW-40-bw/2, y+72, 34, C.ink, {align:'center'});
-  const mm = Math.floor(data.total/60);
-  let x = X+44;
-  [[String(Math.floor(mm/60)),'h'],[pad(mm%60),'m']].forEach(([num,unit]) => { x += T(num, x, y+256, 190, C.a, {kind:'num'}) + 14; x += T(unit, x, y+256, 64, C.soft) + 40; });
-  next(H2);
-
-  panel(y, H3, C.box, C.rule);
-  if (!data.total) {
-    T('No study time on this day yet.', W/2, y+100, 46, C.ink, {align:'center'});
-    T('Even five minutes counts.', W/2, y+160, 38, C.soft, {align:'center'});
-  } else {
-    const cx = X+210, cy = y + H3/2;
-    let a = -Math.PI/2;
-    data.parts.forEach(part => {
-      const span = part.sec/data.total*Math.PI*2, gap = data.parts.length > 1 ? Math.min(.025, span/3) : 0;
-      g.beginPath(); g.arc(cx, cy, 130, a + gap/2, a + span - gap/2); g.lineWidth = 62; g.strokeStyle = card.dark ? blend(part.color,'#ffffff',.8) : part.color; g.stroke(); a += span;
-    });
-    T(String(data.count), cx, cy+8, 84, C.ink, {kind:'num', align:'center'});
-    T(data.count === 1 ? 'subject' : 'subjects', cx, cy+52, 34, C.soft, {align:'center'});
-    let ly = cy - data.parts.length*33 + 46;
-    data.parts.forEach(part => {
-      const m = Math.floor(part.sec/60);
-      rr(X+420, ly-30, 34, 34, 8); g.fillStyle = card.dark ? blend(part.color,'#ffffff',.8) : part.color; g.fill();
-      T(part.label, X+470, ly, 44, C.ink, {max:200});
-      T(`${Math.floor(m/60)}:${pad(m%60)}`, X+IW-170, ly, 40, C.soft, {align:'right'});
-      T(`${part.pct}%`, X+IW-44, ly, 40, C.soft, {align:'right'});
-      ly += 66;
-    });
-  }
-  next(H3);
-
-  panel(y, H4, C.box, C.rule);
-  T(d === key() ? 'Today’s targets' : 'Tasks finished', X+44, y+76, 50, C.ink);
-  if (data.list.length) T(`${data.done} of ${data.list.length} done`, X+IW-44, y+76, 38, C.soft, {align:'right'});
-  rr(X+44, y+102, IW-88, 20, 10); g.fillStyle = C.rule; g.fill();
-  if (data.done) { rr(X+44, y+102, Math.max(20, (IW-88)*data.done/data.list.length), 20, 10); g.fillStyle = C.a; g.fill(); }
-  let ty = y + 182;
-  if (!shown.length) T('No tasks listed for this day.', X+44, ty, 38, C.soft);
-  shown.forEach(task => {
-    g.beginPath(); g.arc(X+66, ty-14, 21, 0, 7); g.lineWidth = 4; g.strokeStyle = C.a; g.stroke();
-    if (task.done) { g.fillStyle = C.a; g.fill(); g.beginPath(); g.moveTo(X+56, ty-14); g.lineTo(X+63, ty-7); g.lineTo(X+77, ty-22); g.strokeStyle = C.on; g.lineWidth = 5; g.stroke(); }
-    const label = sname(task.subj); F(32); const tw = g.measureText(label).width + 36;
-    rr(X+IW-44-tw, ty-40, tw, 50, 25); g.fillStyle = blend(info(task.subj).color, C.box, .24); g.fill();
-    T(label, X+IW-44-tw/2, ty-5, 32, C.ink, {align:'center'});
-    T(task.text, X+108, ty, 42, C.ink, {max:IW - 108 - tw - 70});
-    ty += 68;
-  });
-  if (more > 0) T(`+ ${more} more`, X+108, ty, 36, C.soft);
-  next(H4);
-
-  if (H5) {
-    panel(y, H5, C.fills[1]);
-    const step = IW / data.clovers.length;
-    data.clovers.forEach((c,i) => { const cx = X + step*(i+.5); clover(cx, y+78, 92, c.on, C.b); T(c.label, cx, y+164, 30, C.ink, {align:'center', max:step-10}); });
-    next(H5);
-  }
-  if (H6) {
-    panel(y, H6, C.box, C.rule);
-    T('What I did', X+44, y+68, 46, C.ink);
-    noteLines.forEach((l,i) => { const ly = y + 126 + i*52; g.beginPath(); g.moveTo(X+44, ly+12); g.lineTo(X+IW-44, ly+12); g.lineWidth = 2; g.strokeStyle = C.rule; g.stroke(); T(l, X+44, ly, 40, C.ink); });
-    next(H6);
-  }
-
-  if (photo) { g.save(); g.globalAlpha = .9; rr(X-26, y-6, IW+52, H7+16, 34); g.fillStyle = C.paper; g.fill(); g.restore(); }
-  if (words) T(words, W/2, y+52, 46, C.ink, {kind:'num', align:'center'});
-  const left = Math.round((parse(s.dday) - parse(d))/864e5);
-  T((left > 0 ? `${left} days to UTBK` : left === 0 ? 'UTBK day' : 'UTBK') + ' · my study notebook', W/2, y+H7-10, 34, C.soft, {align:'center'});
+  if (wide) {
+    column([header, totalBlock, donutBlock], 76, 70, 804, H-140);
+    column([tasksBlock, cloverBlock, noteBlock, footer], 920, 70, 804, H-140);
+  } else column([header, totalBlock, donutBlock, tasksBlock, cloverBlock, noteBlock, footer], 76, 70, 928, H-140);
 }
 
 async function drawCard(){
@@ -1664,8 +1689,10 @@ async function drawCard(){
   $$('#cardDlg [data-act=pc-bg]').forEach(b => b.setAttribute('aria-pressed', b.dataset.v === card.bg));
   $$('#cardDlg [data-act=pc-look]').forEach(b => b.setAttribute('aria-pressed', (b.dataset.v === 'dark') === card.dark));
   $('#cardDlg [data-act=pc-note]').setAttribute('aria-pressed', card.note);
+  $$('#cardDlg [data-act=pc-shape]').forEach(b => b.setAttribute('aria-pressed', b.dataset.v === card.shape));
+  $('#pcPreview').style.aspectRatio = card.shape === 'tall' ? '3 / 5' : '5 / 3';
   $('#pcPick').hidden = card.bg !== 'photo';
-  try { localStorage.setItem(PC, JSON.stringify({bg:card.bg, dark:card.dark, note:card.note})); } catch (e) {}
+  try { localStorage.setItem(PC, JSON.stringify({shape:card.shape, bg:card.bg, dark:card.dark, note:card.note})); } catch (e) {}
   card.blob = null;
   /* a slow font must not leave the preview empty */
   try { await Promise.race([Promise.all([document.fonts.load(`${font[2]} 100px ${font[1]}`), document.fonts.load("700 100px 'Kalam'"), document.fonts.load("400 40px 'Patrick Hand'")]), new Promise(r => setTimeout(r, 2500))]); } catch (e) {}
@@ -1720,9 +1747,9 @@ $('#pcFile').addEventListener('change', async e => {
   if (!file) return;
   try {
     const url = URL.createObjectURL(file), img = await cardPhoto(url);
-    const cv = document.createElement('canvas'); cv.width = 1080; cv.height = 1920;
-    const k = Math.max(1080/img.width, 1920/img.height), w = img.width*k, h = img.height*k;
-    cv.getContext('2d').drawImage(img, (1080-w)/2, (1920-h)/2, w, h);
+    const cv = document.createElement('canvas'), k = Math.min(1, 1920/Math.max(img.width, img.height));
+    cv.width = Math.round(img.width*k); cv.height = Math.round(img.height*k);
+    cv.getContext('2d').drawImage(img, 0, 0, cv.width, cv.height);
     URL.revokeObjectURL(url);
     card.photo = cv; card.bg = 'photo';
     try { localStorage.setItem(PC + '-bg', cv.toDataURL('image/jpeg', .8)); } catch (x) {}
