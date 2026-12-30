@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>UTBK study notebook</title>
-<meta name="claude:search" content="A notebook-style study tracker for UTBK preparation. Count down to exam day, time study sessions with a stopwatch or pomodoro, add your own subjects, plan tasks and a timetable, track tryout scores per subtest, write daily notes, tick clover habits, review flashcards, mark a calendar and keep study links. Choice of colour themes, handwritten lettering, sticky-note tabs.">
+<meta name="claude:search" content="A notebook-style study tracker for UTBK preparation. Count down to exam day, time study sessions with a stopwatch or pomodoro, add your own subjects, plan tasks and a timetable, track tryout scores per subtest, write daily notes, tick clover habits, review flashcards, mark a calendar, keep study links and download a daily progress card as a PNG. Choice of colour themes, handwritten lettering, sticky-note tabs.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Caveat+Brush&family=Delius+Swash+Caps&family=Gochi+Hand&family=Kalam:wght@700&family=Mali:wght@700&family=Patrick+Hand&family=Rubik+Doodle+Shadow&display=swap">
@@ -161,6 +161,10 @@ dialog{border:2px solid var(--ink);border-radius:18px;padding:18px;width:min(92v
 dialog::backdrop{background:#35294f66}
 dialog label{display:block;font-size:15px;color:var(--soft);margin-bottom:8px}
 .toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(132px + env(safe-area-inset-bottom));z-index:40;background:var(--ink);color:var(--paper);padding:8px 16px;border-radius:12px;max-width:90vw;text-align:center}
+#cardDlg{width:min(94vw,420px)}
+#cardDlg .chips{margin:8px 0}
+#cardDlg img{display:block;width:100%;min-height:260px;border-radius:12px;border:2px solid var(--rule);background:var(--card)}
+#cardDlg .save{position:sticky;bottom:-18px;background:var(--paper);padding:10px 0 4px;margin-bottom:-12px}
 .wedge{fill:color-mix(in srgb,var(--purple) 38%,var(--card))}
 .wedge.brk{fill:color-mix(in srgb,var(--green) 40%,var(--card))}
 .tabs .gear{flex:.7}
@@ -231,6 +235,7 @@ input[type=color]{width:100%;height:44px;padding:4px;cursor:pointer}
       <div class="bar" style="margin-top:12px"><i id="goalFill"></i></div>
       <div class="row"><span class="fine grow" id="goalText"></span><button class="quiet" data-act="edit-goal">change goal</button></div>
       <div id="weekChart"></div>
+      <button class="green" data-act="card-open">⤓ download today’s card</button>
       <h2>My day</h2>
       <p class="fine" id="daySum"></p>
       <textarea id="noteHome" class="auto" rows="4" maxlength="3000" placeholder="what did I do today?" aria-label="My notes for today"></textarea>
@@ -385,6 +390,7 @@ input[type=color]{width:100%;height:44px;padding:4px;cursor:pointer}
     <div class="page">
       <h2 class="g" id="selTitle"></h2>
       <div id="selStudy"></div>
+      <button class="quiet" data-act="card-open" data-v="sel">⤓ download this day’s card</button>
       <h3>What I did</h3>
       <p class="fine" id="selSum"></p>
       <textarea id="noteDay" class="auto" rows="3" maxlength="3000" placeholder="notes about this day" aria-label="Notes for the selected day"></textarea>
@@ -467,6 +473,15 @@ input[type=color]{width:100%;height:44px;padding:4px;cursor:pointer}
 
 <div class="over" id="study" hidden role="dialog" aria-label="Flashcard review"><div id="studyBody"></div></div>
 <dialog id="dlg"></dialog>
+<dialog id="cardDlg" aria-label="Download my study progress">
+  <div class="row"><h2 class="grow" style="margin:0;font-size:27px">Download my day</h2><button class="icon" data-act="card-close" aria-label="Close">✕</button></div>
+  <label>Name on the card<input id="pcName" maxlength="30" placeholder="your name"></label>
+  <div class="chips"><button class="chip" data-act="pc-bg" data-v="book">notebook</button><button class="chip" data-act="pc-bg" data-v="photo">my photo</button><button class="quiet" id="pcPick" data-act="pc-photo" hidden>change photo</button></div>
+  <div class="chips"><button class="chip" data-act="pc-look" data-v="light">light</button><button class="chip" data-act="pc-look" data-v="dark">dark</button><button class="chip" data-act="pc-note">+ my note</button></div>
+  <input type="file" id="pcFile" accept="image/*" hidden>
+  <img id="pcPreview" alt="Preview of your study progress card">
+  <div class="save"><div class="row"><button class="primary grow" data-act="pc-download">Download PNG</button><button id="pcShare" data-act="pc-share" hidden>Share</button></div><p class="fine" id="pcMsg" role="status"></p></div>
+</dialog>
 <div class="toast" id="toast" role="status" hidden></div>
 
 <script>
@@ -515,12 +530,13 @@ const THEMES = {
   play:theme('RAL play','#a5ae7d','#f9f9f3','#3a2c2e','#67605a','#dfe2d0','#613a3f','#56684c',['#d3dedb','#dde3c2','#f2e8c4','#f0cfcf','#ccd3ab','#b7c8c4'],'#687a5e'),
   night:theme('Lilac night','#1d1830','#27213d','#efeaff','#bbb2d8','#453c66','#b79cf2','#8fd3a6',['#463a72','#2f5145','#5c5030','#5e3552','#37563f','#36406e'],'#7c68b8',{card:'#322b4d', on:'#1d1830', dark:true})
 };
+const blend = (a,b,t) => '#' + [1,3,5].map(i => Math.round(parseInt(a.slice(i,i+2),16)*t + parseInt(b.slice(i,i+2),16)*(1-t)).toString(16).padStart(2,'0')).join('');
 const lum = h => [1,3,5].map(i => parseInt(h.slice(i,i+2),16)/255).map(c => c <= .03928 ? c/12.92 : ((c+.055)/1.055)**2.4).reduce((a,c,i) => a + c*[.2126,.7152,.0722][i], 0);
 function mixTheme(c){
   const [desk,a,b,hi] = [c.desk,c.a,c.b,c.hi].map(x => isHex(x) ? x : '#7652b5');
-  const readable = x => lum(x) > .18 ? `color-mix(in srgb,${x} 55%,#000)` : x;
-  const tint = (x,n) => `color-mix(in srgb,${x} ${n}%,#fff)`;
-  return theme('Mine', desk, '#fcfbf7', `color-mix(in srgb,${a} 28%,#17121f)`, '#66606f', tint(a,24), readable(a), readable(b), [tint(a,20),tint(b,22),tint(hi,55),tint(hi,30),tint(b,36),tint(a,32)], readable(a));
+  const readable = x => lum(x) > .18 ? blend(x,'#000000',.55) : x;
+  const tint = (x,n) => blend(x,'#ffffff',n/100);
+  return theme('Mine', desk, '#fcfbf7', blend(a,'#17121f',.28), '#66606f', tint(a,24), readable(a), readable(b), [tint(a,20),tint(b,22),tint(hi,55),tint(hi,30),tint(b,36),tint(a,32)], readable(a));
 }
 const FONTS = {brush:['Brush',"'Caveat Brush'",400,33], marker:['Marker',"'Gochi Hand'",400,32], bubbly:['Bubbly',"'Mali'",700,28],
   swirly:['Swirly',"'Delius Swash Caps'",400,29], diary:['Diary',"'Kalam'",700,29], doodle:['Doodle outline',"'Rubik Doodle Shadow'",400,31]};
@@ -1326,6 +1342,14 @@ const A = {
   font:v => setSettings({font:v}),
   switch:v => setSettings({[v]:!settings()[v]}),
   subject:(v,el) => subjectDialog(el.dataset.id),
+  'card-open':v => openCard(v === 'sel' ? selDay : key()),
+  'card-close':() => $('#cardDlg').close(),
+  'pc-bg':v => { if (v === 'photo' && !card.photo) return $('#pcFile').click(); card.bg = v; drawCard(); },
+  'pc-photo':() => $('#pcFile').click(),
+  'pc-look':v => { card.dark = v === 'dark'; drawCard(); },
+  'pc-note':() => { card.note = !card.note; drawCard(); if (card.note && !noteText(card.date).trim()) cardMsg('There is no note for this day yet.'); else cardMsg(''); },
+  'pc-download':() => downloadCard(),
+  'pc-share':() => { const f = shareFile(); if (f) navigator.share({files:[f]}).catch(() => {}); },
   quick:(v,el) => { setSettings({subj:el.dataset.s}) && startTimer(el.dataset.s, +v || 0); location.hash = 'timer'; },
   mode:v => timer() ? toast('Save or discard this session before switching.') : setSettings({mode:v}),
   subj:v => { const t = timer(); if (t && t.phase === 'focus' && elapsed(t) > 60) return toast('Save this session first, then switch subject.'); if (t) { t.subj = v; Store.put(t); } setSettings({subj:v}); },
@@ -1460,6 +1484,250 @@ $('#photoInput').addEventListener('change', async e => {
       localStorage.setItem('utbk-photo', cv.toDataURL('image/jpeg', .82)); render();
     }
   } catch (err) { toast('That photo could not be used. Try a JPG or PNG.'); }
+});
+
+/* ---------- downloadable daily progress card ---------- */
+const PC = 'utbk-card';
+const card = {date:'', bg:'book', dark:false, note:false, photo:null, blob:null, job:0};
+let downloads = null;
+if (window.claude && window.claude.use) window.claude.use('downloads').then(d => downloads = d).catch(() => {});
+
+function streak(d){
+  let k = d === key() && daySec(d) < 60 ? addDays(d,-1) : d, n = 0;
+  while (daySec(k) >= 60 && n < 999) { n++; k = addDays(k,-1); }
+  return n;
+}
+function dayData(d){
+  const by = Object.assign({}, dayRec(d).by), t = timer(), live = liveByDay()[d] || 0;
+  if (t && live) by[t.subj] = (by[t.subj] || 0) + live;
+  let parts = Object.entries(by).filter(([,v]) => v >= 1).sort((a,b) => b[1]-a[1]).map(([c,sec]) => ({label:sname(c), color:info(c).color, sec}));
+  const total = parts.reduce((a,x) => a + x.sec, 0), count = parts.length;
+  if (parts.length > 6) parts = parts.slice(0,5).concat({label:'others', color:'#9a96a8', sec:parts.slice(5).reduce((a,x) => a + x.sec, 0)});
+  /* whole percentages that still add up to 100 */
+  parts.forEach(x => { x.raw = x.sec/total*100; x.pct = Math.floor(x.raw); });
+  parts.slice().sort((a,b) => (b.raw-b.pct) - (a.raw-a.pct)).slice(0, total ? 100 - parts.reduce((a,x) => a + x.pct, 0) : 0).forEach(x => x.pct++);
+  const done = tasks().filter(x => x.done && x.doneOn === d);
+  const open = d === key() ? tasks().filter(x => !x.done && x.top) : [];
+  const names = habits(), on = habitOn(d);
+  return {total, count, parts, done:done.length, list:done.concat(open), clovers:names.map((label,i) => ({label, on:on.includes(i)})).filter(x => x.label)};
+}
+
+function cardColors(){
+  const s = settings(), base = s.theme === 'custom' && s.custom ? mixTheme(s.custom) : THEMES[s.theme] || THEMES.lavender;
+  const t = !card.dark && base.dark ? THEMES.lavender : base;
+  if (!card.dark || t.dark) return {desk:t.desk, paper:t.paper, box:t.card, ink:t.ink, soft:t.soft, rule:t.rule, a:t.a, b:t.b, on:t.on, fills:t.p, frame:t.frame, dot:t.dark ? .1 : .55};
+  return {desk:blend(t.a,'#0e0b16',.24), paper:blend(t.a,'#1a1626',.1), box:blend(t.a,'#272236',.1), ink:'#f4f0ff', soft:'#c3bcd8', rule:blend(t.a,'#433d5c',.3),
+    a:blend(t.a,'#ffffff',.45), b:blend(t.b,'#ffffff',.45), on:'#17121f', fills:t.p.map(p => blend(p,'#2a2440',.2)), frame:blend(t.a,'#ffffff',.55), dot:.08};
+}
+
+function paintCard(cv, d, name){
+  const s = settings(), p = profile(), data = dayData(d), C = cardColors(), photo = card.bg === 'photo' && card.photo;
+  const font = FONTS[s.font] || FONTS.brush, note = card.note ? noteText(d).trim() : '';
+  const W = 1080, X = 80, IW = W - X*2, GAP = 30;
+  const g = cv.getContext('2d');
+  const F = (size, kind) => g.font = kind === 'title' ? `${font[2]} ${size}px ${font[1]}, 'Patrick Hand', cursive` : kind === 'num' ? `700 ${size}px 'Kalam', 'Patrick Hand', cursive` : `400 ${size}px 'Patrick Hand', cursive`;
+  const fit = (text, max) => { if (g.measureText(text).width <= max) return text; let a = [...text]; while (a.length && g.measureText(a.join('') + '…').width > max) a.pop(); return a.join('') + '…'; };
+  const T = (text, x, y, size, color, o = {}) => { F(size, o.kind); g.fillStyle = color; g.textAlign = o.align || 'left'; g.fillText(o.max ? fit(text, o.max) : text, x, y); return g.measureText(text).width; };
+  const rr = (x, y, w, h, r) => { g.beginPath(); g.moveTo(x+r,y); g.arcTo(x+w,y,x+w,y+h,r); g.arcTo(x+w,y+h,x,y+h,r); g.arcTo(x,y+h,x,y,r); g.arcTo(x,y,x+w,y,r); g.closePath(); };
+  const panel = (y, h, fill, stroke) => { g.save(); if (photo) g.globalAlpha = .9; rr(X, y, IW, h, 34); g.fillStyle = fill; g.fill(); g.restore(); if (stroke) { rr(X, y, IW, h, 34); g.lineWidth = 3; g.strokeStyle = stroke; g.stroke(); } };
+  const clover = (cx, cy, size, on, color) => {
+    g.save(); g.translate(cx, cy); if (on) g.rotate(Math.PI/4); g.scale(size/48, size/48); g.translate(-24, -23);
+    g.lineJoin = g.lineCap = 'round'; g.strokeStyle = color; g.lineWidth = 3; g.stroke(new Path2D('M25 26c1 8 4 13 10 17'));
+    const leaf = new Path2D('M24 22C18 19 12 14 14 9C16 4 22 5 24 9C26 5 32 4 34 9C36 14 30 19 24 22Z');
+    for (let i = 0; i < 4; i++) { g.save(); g.translate(24,23); g.rotate(i*Math.PI/2); g.translate(-24,-23); g.fillStyle = on ? blend(color, C.box, .7) : C.box; g.fill(leaf); g.lineWidth = 2.2; g.stroke(leaf); g.restore(); }
+    g.restore();
+  };
+  const lines = (text, max, limit) => {
+    F(40); const out = [];
+    text.split('\n').forEach(para => {
+      let line = '';
+      para.split(/\s+/).filter(Boolean).forEach(word => {
+        if (g.measureText(line ? line + ' ' + word : word).width <= max) line = line ? line + ' ' + word : word;
+        else { if (line) out.push(line); line = fit(word, max); }
+      });
+      if (line) out.push(line);
+    });
+    if (out.length > limit) { out.length = limit; out[limit-1] = fit(out[limit-1] + ' …', max); }
+    return out;
+  };
+
+  const shown = data.list.slice(0, 6), more = data.list.length - shown.length;
+  const noteLines = note ? lines(note, IW - 90, 7) : [];
+  const words = p.words ? (F(46,'num'), fit('“' + p.words + '”', IW)) : '';
+  const H1 = 210, H2 = 300, H3 = data.total ? Math.max(380, 100 + data.parts.length*66) : 220;
+  const H4 = 160 + (shown.length ? shown.length*68 + (more ? 50 : 0) : 60);
+  const H5 = data.clovers.length ? 190 : 0, H6 = noteLines.length ? 110 + noteLines.length*52 : 0, H7 = words ? 120 : 60;
+  const blocks = [H1,H2,H3,H4,H5,H6,H7].filter(Boolean);
+  const need = blocks.reduce((a,b) => a+b, 0) + GAP*(blocks.length-1);
+  const H = Math.max(1920, need + 160);
+  cv.width = W; cv.height = H;
+
+  if (photo) {
+    const k = Math.max(W/photo.width, H/photo.height), w = photo.width*k, h = photo.height*k;
+    g.drawImage(photo, (W-w)/2, (H-h)/2, w, h);
+    g.fillStyle = card.dark ? 'rgba(10,8,18,.45)' : 'rgba(255,255,255,.18)'; g.fillRect(0, 0, W, H);
+  } else {
+    g.fillStyle = C.desk; g.fillRect(0, 0, W, H);
+    g.fillStyle = `rgba(255,255,255,${C.dot})`;
+    for (let y = 18; y < H; y += 46) for (let x = 18; x < W; x += 46) { g.beginPath(); g.arc(x, y, 4, 0, 7); g.fill(); }
+    rr(34, 34, W-68, H-68, 56); g.fillStyle = C.paper; g.fill(); g.lineWidth = 10; g.strokeStyle = C.frame; g.stroke();
+  }
+
+  let y = Math.round((H - need)/2);
+  const next = h => { y += h + GAP; };
+
+  if (photo) { g.save(); g.globalAlpha = .9; rr(X-26, y-20, IW+52, H1+20, 34); g.fillStyle = C.paper; g.fill(); g.restore(); }
+  T(d === key() ? 'TODAY’S STUDY PROGRESS' : 'STUDY PROGRESS', X, y+44, 36, C.a);
+  T(fmt(d,{weekday:'short',day:'numeric',month:'short',year:'numeric'}), X+IW, y+44, 36, C.soft, {align:'right'});
+  const n = streak(d);
+  let sw = 0;
+  if (n) { F(48); const label = `${n}-day streak`; sw = g.measureText(label).width + 90; T(label, X+IW, y+160, 48, C.ink, {align:'right'}); clover(X+IW - sw + 46, y+142, 70, true, C.b); }
+  T(name || 'My study day', X, y+170, 104, C.ink, {kind:'title', max:IW - sw - 30});
+  next(H1);
+
+  panel(y, H2, C.fills[0]);
+  T('Total study time', X+44, y+70, 42, C.soft);
+  const goal = s.goalMin*60, badge = data.total >= goal ? `${hm(goal)} goal reached ✓` : d === key() ? `${hm(goal - data.total)} to my goal` : `goal ${hm(goal)}`;
+  F(34); const bw = g.measureText(badge).width + 48;
+  rr(X+IW-40-bw, y+32, bw, 56, 28); g.fillStyle = C.fills[1]; g.fill(); g.lineWidth = 2; g.strokeStyle = C.b; g.stroke();
+  T(badge, X+IW-40-bw/2, y+72, 34, C.ink, {align:'center'});
+  const mm = Math.floor(data.total/60);
+  let x = X+44;
+  [[String(Math.floor(mm/60)),'h'],[pad(mm%60),'m']].forEach(([num,unit]) => { x += T(num, x, y+256, 190, C.a, {kind:'num'}) + 14; x += T(unit, x, y+256, 64, C.soft) + 40; });
+  next(H2);
+
+  panel(y, H3, C.box, C.rule);
+  if (!data.total) {
+    T('No study time on this day yet.', W/2, y+100, 46, C.ink, {align:'center'});
+    T('Even five minutes counts.', W/2, y+160, 38, C.soft, {align:'center'});
+  } else {
+    const cx = X+210, cy = y + H3/2;
+    let a = -Math.PI/2;
+    data.parts.forEach(part => {
+      const span = part.sec/data.total*Math.PI*2, gap = data.parts.length > 1 ? Math.min(.025, span/3) : 0;
+      g.beginPath(); g.arc(cx, cy, 130, a + gap/2, a + span - gap/2); g.lineWidth = 62; g.strokeStyle = card.dark ? blend(part.color,'#ffffff',.8) : part.color; g.stroke(); a += span;
+    });
+    T(String(data.count), cx, cy+8, 84, C.ink, {kind:'num', align:'center'});
+    T(data.count === 1 ? 'subject' : 'subjects', cx, cy+52, 34, C.soft, {align:'center'});
+    let ly = cy - data.parts.length*33 + 46;
+    data.parts.forEach(part => {
+      const m = Math.floor(part.sec/60);
+      rr(X+420, ly-30, 34, 34, 8); g.fillStyle = card.dark ? blend(part.color,'#ffffff',.8) : part.color; g.fill();
+      T(part.label, X+470, ly, 44, C.ink, {max:200});
+      T(`${Math.floor(m/60)}:${pad(m%60)}`, X+IW-170, ly, 40, C.soft, {align:'right'});
+      T(`${part.pct}%`, X+IW-44, ly, 40, C.soft, {align:'right'});
+      ly += 66;
+    });
+  }
+  next(H3);
+
+  panel(y, H4, C.box, C.rule);
+  T(d === key() ? 'Today’s targets' : 'Tasks finished', X+44, y+76, 50, C.ink);
+  if (data.list.length) T(`${data.done} of ${data.list.length} done`, X+IW-44, y+76, 38, C.soft, {align:'right'});
+  rr(X+44, y+102, IW-88, 20, 10); g.fillStyle = C.rule; g.fill();
+  if (data.done) { rr(X+44, y+102, Math.max(20, (IW-88)*data.done/data.list.length), 20, 10); g.fillStyle = C.a; g.fill(); }
+  let ty = y + 182;
+  if (!shown.length) T('No tasks listed for this day.', X+44, ty, 38, C.soft);
+  shown.forEach(task => {
+    g.beginPath(); g.arc(X+66, ty-14, 21, 0, 7); g.lineWidth = 4; g.strokeStyle = C.a; g.stroke();
+    if (task.done) { g.fillStyle = C.a; g.fill(); g.beginPath(); g.moveTo(X+56, ty-14); g.lineTo(X+63, ty-7); g.lineTo(X+77, ty-22); g.strokeStyle = C.on; g.lineWidth = 5; g.stroke(); }
+    const label = sname(task.subj); F(32); const tw = g.measureText(label).width + 36;
+    rr(X+IW-44-tw, ty-40, tw, 50, 25); g.fillStyle = blend(info(task.subj).color, C.box, .24); g.fill();
+    T(label, X+IW-44-tw/2, ty-5, 32, C.ink, {align:'center'});
+    T(task.text, X+108, ty, 42, C.ink, {max:IW - 108 - tw - 70});
+    ty += 68;
+  });
+  if (more > 0) T(`+ ${more} more`, X+108, ty, 36, C.soft);
+  next(H4);
+
+  if (H5) {
+    panel(y, H5, C.fills[1]);
+    const step = IW / data.clovers.length;
+    data.clovers.forEach((c,i) => { const cx = X + step*(i+.5); clover(cx, y+78, 92, c.on, C.b); T(c.label, cx, y+164, 30, C.ink, {align:'center', max:step-10}); });
+    next(H5);
+  }
+  if (H6) {
+    panel(y, H6, C.box, C.rule);
+    T('What I did', X+44, y+68, 46, C.ink);
+    noteLines.forEach((l,i) => { const ly = y + 126 + i*52; g.beginPath(); g.moveTo(X+44, ly+12); g.lineTo(X+IW-44, ly+12); g.lineWidth = 2; g.strokeStyle = C.rule; g.stroke(); T(l, X+44, ly, 40, C.ink); });
+    next(H6);
+  }
+
+  if (photo) { g.save(); g.globalAlpha = .9; rr(X-26, y-6, IW+52, H7+16, 34); g.fillStyle = C.paper; g.fill(); g.restore(); }
+  if (words) T(words, W/2, y+52, 46, C.ink, {kind:'num', align:'center'});
+  const left = Math.round((parse(s.dday) - parse(d))/864e5);
+  T((left > 0 ? `${left} days to UTBK` : left === 0 ? 'UTBK day' : 'UTBK') + ' · my study notebook', W/2, y+H7-10, 34, C.soft, {align:'center'});
+}
+
+async function drawCard(){
+  const job = ++card.job, font = FONTS[settings().font] || FONTS.brush, name = $('#pcName').value.trim();
+  $$('#cardDlg [data-act=pc-bg]').forEach(b => b.setAttribute('aria-pressed', b.dataset.v === card.bg));
+  $$('#cardDlg [data-act=pc-look]').forEach(b => b.setAttribute('aria-pressed', (b.dataset.v === 'dark') === card.dark));
+  $('#cardDlg [data-act=pc-note]').setAttribute('aria-pressed', card.note);
+  $('#pcPick').hidden = card.bg !== 'photo';
+  try { localStorage.setItem(PC, JSON.stringify({bg:card.bg, dark:card.dark, note:card.note})); } catch (e) {}
+  card.blob = null;
+  /* a slow font must not leave the preview empty */
+  try { await Promise.race([Promise.all([document.fonts.load(`${font[2]} 100px ${font[1]}`), document.fonts.load("700 100px 'Kalam'"), document.fonts.load("400 40px 'Patrick Hand'")]), new Promise(r => setTimeout(r, 2500))]); } catch (e) {}
+  if (job !== card.job) return;
+  const cv = document.createElement('canvas');
+  paintCard(cv, card.date, name);
+  $('#pcPreview').src = cv.toDataURL('image/png');
+  const blob = await new Promise(r => cv.toBlob(r, 'image/png'));
+  if (job !== card.job) return;
+  card.blob = blob;
+  const file = shareFile();
+  $('#pcShare').hidden = !(!window.claude && file && navigator.canShare && navigator.canShare({files:[file]}));
+}
+const cardName = () => `study-progress-${card.date}.png`;
+const shareFile = () => { try { return new File([card.blob], cardName(), {type:'image/png'}); } catch (e) { return null; } };
+const cardMsg = t => $('#pcMsg').textContent = t;
+
+function cardPhoto(src){
+  return new Promise((ok,no) => { const img = new Image(); img.onload = () => ok(img); img.onerror = no; img.src = src; });
+}
+async function openCard(date){
+  if (!Store.ready) return toast('Still opening your notebook. Try again in a moment.');
+  $$('textarea.auto').forEach(saveNote);
+  card.date = date;
+  try { Object.assign(card, JSON.parse(localStorage.getItem(PC) || '{}')); } catch (e) {}
+  if (!card.photo) try { const saved = localStorage.getItem(PC + '-bg'); if (saved) card.photo = await cardPhoto(saved); } catch (e) {}
+  if (card.bg === 'photo' && !card.photo) card.bg = 'book';
+  $('#pcName').value = profile().name;
+  $('#pcPreview').removeAttribute('src');
+  cardMsg('');
+  $('#cardDlg').showModal();
+  drawCard();
+}
+async function downloadCard(){
+  if (!card.blob) return cardMsg('Still drawing your card…');
+  const hold = 'Press and hold the picture to save it.';
+  if (window.claude) {
+    if (!downloads) return cardMsg('Downloading isn’t available here. ' + hold);
+    try { await downloads.save({filename:cardName(), data:card.blob}); cardMsg('Saved ✿'); }
+    catch (e) { cardMsg(e.code === 'declined' ? 'Not saved.' : e.code === 'rate_limited' ? 'Try again in a moment.' : e.code === 'host_unavailable' ? 'This app can’t save files. Open the notebook in a browser, or press and hold the picture.' : 'That didn’t save. ' + hold); }
+    return;
+  }
+  const a = document.createElement('a'); a.href = URL.createObjectURL(card.blob); a.download = cardName();
+  document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+  cardMsg('Downloaded. If you can’t find it, check your Downloads or Files app.');
+}
+
+let nameTimer;
+$('#pcName').addEventListener('input', () => { card.blob = null; clearTimeout(nameTimer); nameTimer = setTimeout(drawCard, 400); });
+$('#pcFile').addEventListener('change', async e => {
+  const file = e.target.files[0]; e.target.value = '';
+  if (!file) return;
+  try {
+    const url = URL.createObjectURL(file), img = await cardPhoto(url);
+    const cv = document.createElement('canvas'); cv.width = 1080; cv.height = 1920;
+    const k = Math.max(1080/img.width, 1920/img.height), w = img.width*k, h = img.height*k;
+    cv.getContext('2d').drawImage(img, (1080-w)/2, (1920-h)/2, w, h);
+    URL.revokeObjectURL(url);
+    card.photo = cv; card.bg = 'photo';
+    try { localStorage.setItem(PC + '-bg', cv.toDataURL('image/jpeg', .8)); } catch (x) {}
+    drawCard();
+  } catch (err) { cardMsg('That photo could not be used. Try a JPG or PNG.'); }
 });
 
 /* ---------- start ---------- */
